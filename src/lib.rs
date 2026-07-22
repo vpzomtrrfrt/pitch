@@ -45,12 +45,9 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-type SampleType = f64;
+type SampleType = f32;
 
-// BCF constants:
-const SPS: u32 = 48_000; // Sample Hz
 const MAX_FREQ: SampleType = 10_000.0; // Stupidly high note
-const MIN_PERIOD: SampleType = (SPS as SampleType) / MAX_FREQ; // Minumum Period Samples
 
 const NBITS: usize = core::mem::size_of::<usize>() * 8;
 
@@ -71,14 +68,16 @@ impl ZeroCross {
 struct BitStream {
     bits: Vec<usize>,
     len: usize,
+    sample_rate: u32,
 }
 
 impl BitStream {
-    fn new(samples: &[SampleType]) -> Self {
+    fn new(samples: &[SampleType], sample_rate: u32) -> Self {
         let mut zc = ZeroCross::new();
         let mut bin = BitStream {
             bits: Vec::with_capacity(samples.len() / NBITS),
             len: samples.len(),
+            sample_rate,
         };
 
         let mut i = 0;
@@ -111,7 +110,9 @@ impl BitStream {
     }
 
     fn autocorrelate(&self) -> usize {
-        let start_pos = MIN_PERIOD as usize;
+        let min_period: SampleType =
+            (self.sample_rate as SampleType) / MAX_FREQ; // Minumum Period Samples
+        let start_pos = min_period as usize;
         let mut min_count = u32::MAX;
         let mut est_index = 0usize;
 
@@ -146,7 +147,10 @@ impl BitStream {
     }
 }
 
-fn bcf(samples: &[SampleType]) -> Option<(SampleType, SampleType)> {
+fn bcf(
+    samples: &[SampleType],
+    sample_rate: u32,
+) -> Option<(SampleType, SampleType)> {
     // Get The Amplitude (Volume).
     let mut volume: SampleType = 0.0;
     for i in samples.iter() {
@@ -154,15 +158,21 @@ fn bcf(samples: &[SampleType]) -> Option<(SampleType, SampleType)> {
     }
 
     // Convert Into a Bitstream of Zero-Crossings
-    let bin = BitStream::new(samples);
+    let bin = BitStream::new(samples, sample_rate);
 
     // Binary Autocorrelation
     let est_index = bin.autocorrelate();
 
-    Some(((SPS as SampleType) / (est_index as SampleType), volume))
+    Some((
+        (sample_rate as SampleType) / (est_index as SampleType),
+        volume,
+    ))
 }
 
 /// Do the BCF calculation on raw samples.  Returns `(hz, amplitude[0-1])`.
-pub fn detect(samples: &[SampleType]) -> (SampleType, SampleType) {
-    bcf(samples).unwrap_or((0.0, 0.0))
+pub fn detect(
+    samples: &[SampleType],
+    sample_rate: u32,
+) -> (SampleType, SampleType) {
+    bcf(samples, sample_rate).unwrap_or((0.0, 0.0))
 }
